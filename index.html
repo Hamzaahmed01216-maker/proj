@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>جراج سمارت | الإدارة الذكية لمواقف السيارات</title>
+    <style>
+        :root {
+            --primary: #2563eb;
+            --secondary: #1e40af;
+            --bg: #f3f4f6;
+            --text: #1f2937;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 0;
+        }
+        header {
+            background-color: var(--primary);
+            color: white;
+            text-align: center;
+            padding: 3rem 1rem;
+        }
+        header h1 {
+            margin: 0;
+            font-size: 2.5rem;
+        }
+        header p {
+            font-size: 1.2rem;
+            opacity: 0.9;
+        }
+        .container {
+            max-width: 800px;
+            margin: -30px auto 20px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            padding: 0 20px;
+        }
+        @media (max-width: 600px) {
+            .container { grid-template-columns: 1fr; }
+        }
+        .card {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            text-align: center;
+        }
+        .card h2 { color: var(--primary); }
+        input[type="text"] {
+            width: 90%;
+            padding: 10px;
+            margin: 10px 0;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            font-size: 16px;
+        }
+        button {
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            transition: 0.3s;
+        }
+        button:hover { background-color: var(--secondary); }
+        #resultArea {
+            max-width: 760px;
+            margin: 20px auto;
+            padding: 20px;
+            background: #dcfce7;
+            border-left: 5px solid #16a34a;
+            border-radius: 5px;
+            display: none;
+        }
+        .loader {
+            display: none;
+            color: var(--primary);
+            font-weight: bold;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>جراج سمارت للسيارات</h1>
+        <p>نظام إدارة المواقف الذكي باستخدام تقنية QR Code</p>
+    </header>
+
+    <div class="container">
+        <!-- قسم تسجيل الدخول -->
+        <div class="card">
+            <h2>تسجيل دخول سيارة</h2>
+            <p>قم بمسح كود QR الخاص بالسيارة</p>
+            <!-- في الواقع هذا الحقل سيتم تعبئته تلقائياً بواسطة كاميرا قارئ الـ QR -->
+            <input type="text" id="entryQrCode" placeholder="رقم كود الـ QR (مثال: CAR-123)">
+            <button id="btnEntry">تسجيل الدخول</button>
+            <div id="entryLoader" class="loader">جاري التسجيل...</div>
+        </div>
+
+        <!-- قسم تسجيل الخروج -->
+        <div class="card">
+            <h2>تسجيل خروج سيارة</h2>
+            <p>قم بمسح كود QR لحساب التكلفة</p>
+            <input type="text" id="exitQrCode" placeholder="رقم كود الـ QR (مثال: CAR-123)">
+            <button id="btnExit">حساب التكلفة</button>
+            <div id="exitLoader" class="loader">جاري الحساب...</div>
+        </div>
+    </div>
+
+    <!-- عرض الفاتورة -->
+    <div id="resultArea">
+        <h3 style="margin-top: 0;">فاتورة السيارة: <span id="resCarId"></span></h3>
+        <p><strong>وقت الدخول:</strong> <span id="resEntryTime"></span></p>
+        <p><strong>وقت الخروج:</strong> <span id="resExitTime"></span></p>
+        <p><strong>المدة:</strong> <span id="resDuration"></span> ساعة</p>
+        <h2 style="color: #16a34a;">التكلفة الإجمالية: <span id="resCost"></span> جنيه</h2>
+    </div>
+
+    <!-- Firebase SDKs (Modular v9) -->
+    <script type="module">
+        // استدعاء مكتبات فايربيز
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+        import { getFirestore, doc, setDoc, getDoc, updateDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+        // إعدادات فايربيز الخاصة بك
+        const firebaseConfig = {
+            apiKey: "AIzaSyDD8qjw0dZR15upgcFqZxSPHd-eKDeov8s",
+            authDomain: "proe-c2e8d.firebaseapp.com",
+            projectId: "proe-c2e8d",
+            storageBucket: "proe-c2e8d.firebasestorage.app",
+            messagingSenderId: "29917131459",
+            appId: "1:29917131459:web:3872da9c51b9b5643ae876",
+            measurementId: "G-RHH1XR6F0W"
+        };
+
+        // تهيئة فايربيز
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+
+        // سعر الساعة بالجنيه (يمكنك تعديله)
+        const HOURLY_RATE = 20; 
+
+        // عناصر واجهة المستخدم
+        const btnEntry = document.getElementById('btnEntry');
+        const btnExit = document.getElementById('btnExit');
+        const resultArea = document.getElementById('resultArea');
+
+        // دالة تسجيل الدخول
+        btnEntry.addEventListener('click', async () => {
+            const qrCode = document.getElementById('entryQrCode').value.trim();
+            if (!qrCode) { alert("برجاء إدخال كود الـ QR"); return; }
+            
+            document.getElementById('entryLoader').style.display = 'block';
+            
+            try {
+                const carRef = doc(db, "parkings", qrCode);
+                const currentTime = new Date().toISOString();
+                
+                // حفظ البيانات في Firestore
+                await setDoc(carRef, {
+                    qrCode: qrCode,
+                    entryTime: currentTime,
+                    status: 'inside'
+                });
+
+                alert(`تم تسجيل دخول السيارة ${qrCode} بنجاح!`);
+                document.getElementById('entryQrCode').value = '';
+            } catch (error) {
+                console.error("Error: ", error);
+                alert("حدث خطأ أثناء الاتصال بقاعدة البيانات.");
+            } finally {
+                document.getElementById('entryLoader').style.display = 'none';
+            }
+        });
+
+        // دالة تسجيل الخروج وحساب التكلفة
+        btnExit.addEventListener('click', async () => {
+            const qrCode = document.getElementById('exitQrCode').value.trim();
+            if (!qrCode) { alert("برجاء إدخال كود الـ QR"); return; }
+            
+            document.getElementById('exitLoader').style.display = 'block';
+            resultArea.style.display = 'none';
+
+            try {
+                const carRef = doc(db, "parkings", qrCode);
+                const carDoc = await getDoc(carRef);
+
+                if (carDoc.exists()) {
+                    const data = carDoc.data();
+                    
+                    if(data.status === 'completed') {
+                        alert("هذه السيارة تم حساب تكلفتها وخروجها مسبقاً.");
+                        return;
+                    }
+
+                    const entryDate = new Date(data.entryTime);
+                    const exitDate = new Date(); // وقت الخروج الآن
+                    
+                    // حساب الفرق بالمللي ثانية ثم تحويله لساعات
+                    const diffInMs = exitDate - entryDate;
+                    const diffInHours = diffInMs / (1000 * 60 * 60);
+                    
+                    // أقل تكلفة هي ساعة واحدة
+                    const billableHours = Math.ceil(diffInHours > 0 ? diffInHours : 1);
+                    const totalCost = billableHours * HOURLY_RATE;
+
+                    // تحديث حالة السيارة في قاعدة البيانات
+                    await updateDoc(carRef, {
+                        exitTime: exitDate.toISOString(),
+                        cost: totalCost,
+                        durationHours: billableHours,
+                        status: 'completed'
+                    });
+
+                    // عرض الفاتورة على الشاشة
+                    document.getElementById('resCarId').innerText = qrCode;
+                    document.getElementById('resEntryTime').innerText = entryDate.toLocaleString('ar-EG');
+                    document.getElementById('resExitTime').innerText = exitDate.toLocaleString('ar-EG');
+                    document.getElementById('resDuration').innerText = billableHours;
+                    document.getElementById('resCost').innerText = totalCost;
+                    
+                    resultArea.style.display = 'block';
+                    document.getElementById('exitQrCode').value = '';
+
+                } else {
+                    alert("السيارة غير موجودة في الجراج! تأكد من الكود.");
+                }
+            } catch (error) {
+                console.error("Error: ", error);
+                alert("حدث خطأ أثناء الاتصال بقاعدة البيانات.");
+            } finally {
+                document.getElementById('exitLoader').style.display = 'none';
+            }
+        });
+    </script>
+</body>
+</html>
